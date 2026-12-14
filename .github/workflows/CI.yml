@@ -10,18 +10,67 @@ on:
     # daily
     - cron: "0 0 * * *"
 
+env:
+  BASE_VERSION: '0.99.0'
+
 jobs:
-  build_and_deploy:
-    env:
-      BASE_VERSION: 0.99.0
+  build:
+    permissions:
+      contents: read
     runs-on: windows-latest
     steps:
-    - uses: actions/checkout@v1
-    - name: Build
+    - name: Validate release tag
+      if: github.event_name == 'push' && !github.event.deleted && github.ref_type == 'tag'
       run: |
-        dotnet build Nethereum.sln -p:Configuration=Release
-    - name: Package and upload
-      if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if ($env:GITHUB_REF_NAME -cne $env:BASE_VERSION) {
+          throw "Tag '$env:GITHUB_REF_NAME' must match BASE_VERSION '$env:BASE_VERSION' exactly."
+        }
+    - uses: actions/checkout@v4
+    - name: Restore
+      run: dotnet restore Nethereum.sln -p:Configuration=Release
+    - name: Build
+      run: dotnet build Nethereum.sln -p:Configuration=Release --no-restore
+    - name: Save release binaries for packaging
+      if: github.event_name == 'push' && !github.event.deleted && (github.ref == 'refs/heads/master' || github.ref_type == 'tag')
+      uses: actions/upload-artifact@v4
+      with:
+        name: release-binaries
+        path: src/Nethereum.StandardTokenEIP20/bin/Release/netstandard2.0/*.dll
+        if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && !github.event.deleted && (github.ref == 'refs/heads/master' || github.ref_type == 'tag')
+    runs-on: windows-latest
+    environment: nuget.org
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/download-artifact@v4
+      with:
+        name: release-binaries
+        path: src/Nethereum.StandardTokenEIP20/bin/Release/netstandard2.0
+    - name: Log in to NuGet with Trusted Publishing
+      id: nuget-login
+      uses: NuGet/login@v1
+      with:
+        user: ${{ vars.NUGET_USER }}
+    - name: Publish tagged version
+      if: github.ref_type == 'tag'
+      env:
+        PUBLISH_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+      run: |
+        nuget pack Nethereum.nuspec -Version $env:BASE_VERSION -OutputDirectory $env:RUNNER_TEMP -NonInteractive
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        dotnet nuget push "$env:RUNNER_TEMP/Nethereum.$env:BASE_VERSION.nupkg" --api-key $env:PUBLISH_KEY --source https://api.nuget.org/v3/index.json
+    - name: Publish master build
+      if: github.ref_type == 'branch'
+      env:
+        PUBLISH_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
       run: |
         git clone https://github.com/nblockchain/fsx
-        fsx\Tools\fsi.bat fsx\Tools\nugetPush.fsx $env:BASE_VERSION ${{secrets.NUGET_API_KEY}}
+        fsx\Tools\fsi.bat fsx\Tools\nugetPush.fsx $env:BASE_VERSION $env:PUBLISH_KEY
