@@ -17,9 +17,10 @@ jobs:
     runs-on: windows-latest
     steps:
     - uses: actions/checkout@v1
+    - name: Restore
+      run: dotnet restore Nethereum.sln -p:Configuration=Release
     - name: Build
-      run: |
-        dotnet build Nethereum.sln -p:Configuration=Release
+      run: dotnet build Nethereum.sln -p:Configuration=Release --no-restore
     - name: Package and upload
       if: github.event_name == 'push' && github.ref == 'refs/heads/master'
       run: |
