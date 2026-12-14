@@ -10,19 +10,28 @@ on:
     # daily
     - cron: "0 0 * * *"
 
+env:
+  BASE_VERSION: '0.99.0'
+
 jobs:
   build:
     permissions:
       contents: read
     runs-on: windows-latest
     steps:
+    - name: Validate release tag
+      if: github.event_name == 'push' && !github.event.deleted && github.ref_type == 'tag'
+      run: |
+        if ($env:GITHUB_REF_NAME -cne $env:BASE_VERSION) {
+          throw "Tag '$env:GITHUB_REF_NAME' must match BASE_VERSION '$env:BASE_VERSION' exactly."
+        }
     - uses: actions/checkout@v4
     - name: Restore
       run: dotnet restore Nethereum.sln -p:Configuration=Release
     - name: Build
       run: dotnet build Nethereum.sln -p:Configuration=Release --no-restore
     - name: Save release binaries for packaging
-      if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+      if: github.event_name == 'push' && !github.event.deleted && (github.ref == 'refs/heads/master' || github.ref_type == 'tag')
       uses: actions/upload-artifact@v4
       with:
         name: release-binaries
@@ -31,14 +40,12 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && !github.event.deleted && (github.ref == 'refs/heads/master' || github.ref_type == 'tag')
     runs-on: windows-latest
     environment: nuget.org
     permissions:
       contents: read
       id-token: write
-    env:
-      BASE_VERSION: 0.99.0
     steps:
     - uses: actions/checkout@v4
       with:
@@ -52,7 +59,16 @@ jobs:
       uses: NuGet/login@v1
       with:
         user: ${{ vars.NUGET_USER }}
-    - name: Package and upload
+    - name: Publish tagged version
+      if: github.ref_type == 'tag'
+      env:
+        PUBLISH_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+      run: |
+        nuget pack Nethereum.nuspec -Version $env:BASE_VERSION -OutputDirectory $env:RUNNER_TEMP -NonInteractive
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        dotnet nuget push "$env:RUNNER_TEMP/Nethereum.$env:BASE_VERSION.nupkg" --api-key $env:PUBLISH_KEY --source https://api.nuget.org/v3/index.json
+    - name: Publish master build
+      if: github.ref_type == 'branch'
       env:
         PUBLISH_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
       run: |
