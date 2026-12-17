@@ -11,7 +11,7 @@ on:
     - cron: "0 0 * * *"
 
 env:
-  BASE_VERSION: '4.20.0'
+  BASE_VERSION: '4.99.9.1'
 
 jobs:
   build:
@@ -31,7 +31,6 @@ jobs:
     - name: Build
       run: dotnet build Nethereum.sln -p:Configuration=Release --no-restore
     - name: Save release binaries for packaging
-      if: github.event_name == 'push' && !github.event.deleted && (github.ref == 'refs/heads/master' || github.ref_type == 'tag')
       uses: actions/upload-artifact@v4
       with:
         name: release-binaries
@@ -40,7 +39,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push' && !github.event.deleted && (github.ref == 'refs/heads/master' || github.ref_type == 'tag')
+    if: github.event_name == 'push' && !github.event.deleted && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/stable' || github.ref_type == 'tag')
     runs-on: windows-latest
     environment: nuget.org
     permissions:
