@@ -26,7 +26,7 @@
     <None Include="..\..\NethereumKey.snk" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="JsonRpcSharp" Version="0.99.0">
+    <PackageReference Include="JsonRpcSharp" Version="0.99.9.1">
     </PackageReference>
   </ItemGroup>
 
